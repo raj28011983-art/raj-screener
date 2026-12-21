@@ -1,0 +1,7 @@
+streamlit>=1.50
+yfinance>=0.2.54
+pandas>=2.0
+numpy
+openpyxl
+segno
+fpdf2
