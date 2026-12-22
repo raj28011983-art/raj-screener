@@ -8,6 +8,7 @@ import streamlit as st
 
 import fno
 import nse_screener as scr
+import oi_page
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "output")
@@ -56,14 +57,25 @@ def _card(r, title_note=""):
         f'<div style="font-size:14px;color:#333">📍 {r["VWAP type"]} ₹{r["VWAP"]:,.2f} · Order flow '
         f'<b>{r["Order flow %"]:+.0f}%</b> · RSI {r["RSI"]:.0f} · {r["Conditions passed"]} conditions {title_note}</div>'
         f'<div style="font-size:14px;color:#333">🎯 Option idea: <b>{r["Option idea"]}</b></div>'
+        + oi_page.card_note(r) +
         '<div style="font-size:13px;color:#7F6000;font-weight:700">⏰ Exit by 3:15 PM (intraday)</div></div>')
 
 
-def _cards(df, note=""):
+PICK = "fpick_"
+
+
+def _cards(df, note="", pick=False):
     for i in range(0, len(df), 3):
         cols = st.columns(3)
         for c, (_, r) in zip(cols, df.iloc[i:i + 3].iterrows()):
             c.markdown(_card(r, note), unsafe_allow_html=True)
+            if pick:            # M picks setups one by one for the client PDF
+                c.checkbox("📄 Select for PDF", key=PICK + str(r["Symbol"]))
+
+
+def _set_picks(keys, value):
+    for k in keys:
+        st.session_state[k] = value
 
 
 def _excel(res, tr, summ):
@@ -132,7 +144,7 @@ def render(cfg_defaults):
     with st.expander("F&O settings"):
         s1, s2, s3 = st.columns(3)
         cfg["ATR_STOP_MULT"] = s1.slider("Stop-loss (x ATR)", 0.5, 3.0, float(cfg["ATR_STOP_MULT"]), 0.25)
-        cfg["TARGET_R"] = s1.slider("Target (x risk)", 1.0, 4.0, float(cfg["TARGET_R"]), 0.5)
+        cfg["TARGET_R"] = s1.slider("Target (x risk)", 2.0, 4.0, max(2.0, float(cfg["TARGET_R"])), 0.5)
         cfg["MIN_PASS"] = 5      # M's rule: a setup must meet at least 5 conditions (= all 5 here)
         s2.markdown("**Conditions needed: 5 of 5** (fixed: kam se kam 5)")
         cfg["OF_MIN_PCT"] = s2.slider("Order flow threshold (%)", 0, 50, int(cfg["OF_MIN_PCT"]), 5)
@@ -168,6 +180,7 @@ def render(cfg_defaults):
             except Exception as e:
                 status.update(label="F&O scan failed", state="error")
                 st.error(str(e))
+    oi_page.render(lots)
     out = st.session_state.get("fno")
     if not out:
         st.info("Press **⚡ Scan F&O now**. Run it during market hours (9:30 AM to 2:30 PM) for live setups.")
@@ -185,7 +198,7 @@ def render(cfg_defaults):
                                         f"{int((today['Status'] == 'Stop-loss hit').sum()) if len(today) else 0}")
     k[4].metric("Data up to", res["Time"].iloc[0])
     st.caption(f"📡 Data source: **{out.get('source', 'Yahoo')}** · scanned {out.get('when', '')}")
-    d1, d2, _ = st.columns([1, 1, 2])
+    d1, d2, d3, _ = st.columns([1, 1, 1.2, 0.8])
     d1.download_button("⬇️ Download F&O Excel", out["xl"], file_name=f"RAJ_fno_{datetime.now():%Y-%m-%d}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     try:
@@ -195,6 +208,20 @@ def render(cfg_defaults):
                            mime="application/pdf")
     except Exception as e:
         d2.caption(f"PDF not available: {e}")
+    sig_syms = [str(x) for x in res.loc[res["Signal"], "Symbol"]]
+    sel = [x for x in sig_syms if st.session_state.get(PICK + x)]
+    try:
+        if sel:
+            d3.download_button(f"📄 PDF of {len(sel)} selected",
+                               scr.share_pdf(*_report(res[res["Symbol"].astype(str).isin(sel)])), type="primary",
+                               file_name=f"RAJ_fno_selected_{datetime.now():%Y-%m-%d_%H%M}.pdf",
+                               mime="application/pdf", help="Sirf tick kiye hue: " + ", ".join(sel))
+        else:
+            d3.button("📄 PDF of selected (0)", disabled=True, key="fpick_none",
+                      help="Neeche har setup card par '📄 Select for PDF' tick karo, phir yahan se PDF lo.")
+            d3.caption("☑️ Card par tick karo → sirf wahi PDF mein")
+    except Exception as e:
+        d3.caption(f"PDF not available: {e}")
     if out["show_bt"]:
         with st.container(border=True):
             _backtest_view(tr, summ, out["cfg"]["INTERVAL"])
@@ -208,7 +235,13 @@ def render(cfg_defaults):
             with st.expander("👀 Sirf dekhne ke liye: closest ones (signal NAHI hai, trade mat lo)"):
                 _cards(near, "(not yet a signal)")
     else:
-        _cards(sig)
+        keys = [PICK + str(x) for x in sig["Symbol"]]
+        p1, p2, p3 = st.columns([1, 1, 4])
+        p1.button("☑️ Select all", key="fpick_all", on_click=_set_picks, args=(keys, True), width="stretch")
+        p2.button("✖ Clear", key="fpick_clear", on_click=_set_picks, args=(keys, False), width="stretch")
+        p3.caption(f"📄 Client ko bhejne ke liye: card ke neeche **Select for PDF** tick karo, phir upar "
+                   f"**PDF of selected** dabao. Abhi selected: **{len(sel)}**")
+        _cards(sig, pick=True)
     t1, t2, t3 = st.tabs([f"🎯 Today's signals ({len(today)})", "📋 All F&O symbols", "📜 All past trades"])
     with t1:
         if today.empty:

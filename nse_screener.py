@@ -1217,7 +1217,7 @@ def swing_ideas(signals, n=25):
         return pd.DataFrame()
     ideas = signals.sort_values([c for c in ("Criteria met", "Score") if c in signals.columns],
                                 ascending=False, kind="stable").head(n)
-    return ideas.assign(Side="BUY", Note=ideas["Hold approx"].map(lambda h: f"Hold ~{h}")
+    return ideas.assign(Side="BUY", Note=ideas["Hold approx"].map(lambda h: f"Hold {h}" if str(h).startswith("~") else f"Hold ~{h}")
                         if "Hold approx" in ideas.columns else "")
 
 

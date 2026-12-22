@@ -129,7 +129,7 @@ st.markdown(
     '<div class="raj-header"><div><div class="raj-brand"><span class="raj-logo">R</span>RAJ <span>Screener</span></div>'
     '<div class="raj-sub">NSE screener · Swing: trend + breakout + volume · VWAP &amp; order flow · '
     'Dow Theory · F&amp;O intraday</div></div>'
-    f'<div class="raj-tag">{datetime.now():%d %b %Y} · v17.12-D</div></div>', unsafe_allow_html=True)
+    f'<div class="raj-tag">{datetime.now():%d %b %Y} · v22.12-OI3</div></div>', unsafe_allow_html=True)
 if "mode" not in st.session_state:
     st.session_state.mode = "swing"
 NAV = [("swing", "📈 Swing Screener"), ("fno", "⚡ F&O Intraday"), ("help", "❓ How to use")]
@@ -164,7 +164,8 @@ def data_source_widget(col):
             scr.clear_cache()
             st.rerun()
         st.caption("Dhan jodne ke liye: app folder mein **dhan_credentials.txt** mein Client ID aur "
-                   "Access Token daalo (guide: *DHAN SE DATA KAISE JODEIN.txt*). Token har 24 ghante mein "
+                   "Access Token daalo (guide: *DHAN SE DATA KAISE JODEIN.txt*). Online (Streamlit) app mein ye "
+                   "**Settings > Secrets** mein jaata hai: `dhan_client_id` aur `dhan_access_token`. Token har 24 ghante mein "
                    "naya banana padta hai. Dhan fail ho to app apne aap Yahoo use karta hai.")
 
 
@@ -190,6 +191,7 @@ if st.session_state.mode == "help":
 
 ### ⚡ F&O Intraday (usi din ka trade)
 - Market time (9:30 se 2:30) mein **⚡ Scan F&O now** dabao. BUY (hara) / SELL (laal) card, lot, ATM CE/PE idea, aur **3:15 PM tak exit**.
+- **📊 Open Interest (OI)** box kholo: PCR, OI support / resistance, max pain aur long / short buildup. Ye sirf confirmation hai; card par ✅ (saath) ya ⚠️ (khilaf) dikhta hai.
 
 ### 📱 Mobile / WhatsApp
 - Folder mein **"Share RAJ Screener on Mobile (WhatsApp link).bat"** chalao, link WhatsApp par bhejo.
@@ -372,11 +374,18 @@ def trade_card(row):
         f'R:R <b>{row["Reward:Risk"]}</b></div></div>')
 
 
-def show_cards(df, n_cols=3):
+def show_cards(df, n_cols=3, pick_prefix=None):
     for i in range(0, len(df), n_cols):
         cols = st.columns(n_cols)
         for c, (_, row) in zip(cols, df.iloc[i:i + n_cols].iterrows()):
             c.markdown(trade_card(row), unsafe_allow_html=True)
+            if pick_prefix:     # M picks stocks one by one for the client PDF
+                c.checkbox("📄 Select for PDF", key=f"{pick_prefix}{row['Symbol']}")
+
+
+def _set_picks(keys, value):
+    for k in keys:
+        st.session_state[k] = value
 
 
 # ---------------------------------------------------------------------------
@@ -909,7 +918,7 @@ k5.metric("Last scan", _w.split(", ")[-1] if ", " in _w else _w, help=_w)
 if cur.get("source"):
     st.caption(f"📡 Data source for this scan: **{cur['source']}**")
 
-_d1, _d2, _ = st.columns([1, 1, 2])
+_d1, _d2, _d3, _ = st.columns([1, 1, 1.2, 0.8])
 if cur["path"] and os.path.exists(cur["path"]):
     with open(cur["path"], "rb") as f:
         _d1.download_button(f"⬇️ Download {tf_name} Excel", f.read(), file_name=os.path.basename(cur["path"]),
@@ -927,6 +936,28 @@ try:      # same 'Trade Ideas' report as a PDF with the SEBI disclaimer, easy to
                         file_name=f"RAJ_swing_{scr.TF_SLUG[tf]}_{datetime.now():%Y-%m-%d}.pdf", mime="application/pdf")
 except Exception as _e:
     _d2.caption(f"PDF not available: {_e}")
+
+# PDF of only the stocks M ticks on the cards (one by one, his own choice) to send to a client
+N_CARDS = 12
+_pick = f"pick_{tf}_"
+_card_syms = list(signals["Symbol"].head(N_CARDS))
+_more_key = f"pickmore_{tf}"
+_sel_syms = [s for s in _card_syms if st.session_state.get(_pick + s)] + \
+            [s for s in st.session_state.get(_more_key, []) if s in set(signals["Symbol"]) and s not in _card_syms]
+try:
+    if _sel_syms:
+        _sel_pdf = _share_pdf(scr.swing_ideas(signals[signals["Symbol"].isin(_sel_syms)], n=len(_sel_syms)),
+                              f"Swing trade ideas · {tf_name} candles",
+                              f"Selected stocks · {datetime.now():%d %b %Y}")
+        _d3.download_button(f"📄 PDF of {len(_sel_syms)} selected", _sel_pdf, type="primary",
+                            file_name=f"RAJ_swing_selected_{scr.TF_SLUG[tf]}_{datetime.now():%Y-%m-%d_%H%M}.pdf",
+                            mime="application/pdf", help="Sirf tick kiye hue stocks: " + ", ".join(_sel_syms))
+    else:
+        _d3.button("📄 PDF of selected (0)", disabled=True, key=f"pick_none_{tf}",
+                   help="Neeche har card par '📄 Select for PDF' tick karo, phir yahan se PDF lo.")
+        _d3.caption("☑️ Card par tick karo → sirf wahi stocks PDF mein")
+except Exception as _e:
+    _d3.caption(f"PDF not available: {_e}")
 
 def show_backtest(bt):
     """Backtest results, shown right at the top of the page."""
@@ -1016,7 +1047,18 @@ else:
                f"first" + (f", and every one passes the 🔒 compulsory criteria: **{', '.join(_must)}**" if _must else "") + ". "
                f"**{len(all_match)}** match ALL {scr.N_CRITERIA} (green cards). Each card says which "
                f"criteria are missing. Change the number in the sidebar: '✅ Minimum criteria to pass'.")
-    show_cards(signals.head(12))
+    _keys = [_pick + s for s in _card_syms]
+    _p1, _p2, _p3 = st.columns([1, 1, 4])
+    _p1.button("☑️ Select all", key=f"pick_all_{tf}", on_click=_set_picks, args=(_keys, True), width="stretch")
+    _p2.button("✖ Clear", key=f"pick_clear_{tf}", on_click=lambda: (_set_picks(_keys, False),
+                                                                   st.session_state.update({_more_key: []})),
+               width="stretch")
+    _p3.caption(f"📄 Client ko bhejne ke liye: card ke neeche **Select for PDF** tick karo, phir upar "
+                f"**PDF of selected** dabao. Abhi selected: **{len(_sel_syms)}**")
+    if len(signals) > N_CARDS:
+        _p3.multiselect("➕ Card ke bahar wale stocks bhi PDF mein jodo", list(signals["Symbol"].iloc[N_CARDS:]),
+                        key=_more_key)
+    show_cards(signals.head(N_CARDS), pick_prefix=_pick)
     if len(signals) > 12:
         st.caption(f"Showing the top 12 of {len(signals)}. All of them are in the table below.")
 

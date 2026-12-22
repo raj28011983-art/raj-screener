@@ -28,6 +28,21 @@ Chrome mein khule, koi app install nahi. Sabse aasaan free tareeka: **Streamlit 
 share.streamlit.io > apni app > **⋮ > Settings > Secrets** > list se password hatao ya naya daalo > Save.
 App apne aap restart hoti hai.
 
+## Online link par OI (Open Interest) kaise chalega
+NSE online server ko aksar block karta hai, isliye wahan OI ke liye **Dhan** jodna padta hai (Dhan ka paid Data API
+chahiye). share.streamlit.io > apni app > **⋮ > Settings > Secrets** mein passwords ke neeche ye 2 lines daalo:
+```
+dhan_client_id = "1100012345"
+dhan_access_token = "yahan-poora-token"
+```
+Save karo. Token 24 ghante chalta hai, isliye roz naya token yahin badalna padega.
+- Token sirf Secrets mein daalo, **GitHub ki files mein kabhi nahi**, aur kisi ko mat bhejo.
+- Dhan se sirf option chain (PCR, support / resistance, max pain) aata hai. **Buildup** NSE se aata hai, isliye
+  online link par shayad na chale. Apne PC par try karo.
+- Ye lines daalne par prices bhi Dhan se aayenge aur clients ke scan aapke Dhan account se chalenge. Dhan ki sharten
+  (data doosron ko dikhana) pehle Dhan se confirm kar lo.
+- Dhan nahi lena ho to: OI apne PC par dekho, ya "Share on Mobile" wala link do (wo aapke PC se chalta hai).
+
 Extra suraksha (optional): app ki **Settings > Sharing** mein "Only specific people can view" chun ke
 clients ke email bhi daal sakte ho. Tab client ko email se login karna padega.
 

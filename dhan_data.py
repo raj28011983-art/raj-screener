@@ -51,6 +51,27 @@ _master = {"df": None}
 # credentials
 # ---------------------------------------------------------------------------
 def read_credentials(path=CRED_FILE):
+    """From dhan_credentials.txt, else from Streamlit Secrets (online app). None if neither is filled."""
+    c = _file_credentials(path) or _secret_credentials()
+    if c and _state["disabled_reason"] and _state.get("bad_token") not in (None, c["access_token"]):
+        reset()                                      # a new token was put in: try Dhan again
+    return c
+
+
+def _secret_credentials():
+    """Streamlit Secrets lines:  dhan_client_id = "..."  and  dhan_access_token = "..."  """
+    try:
+        import streamlit as st
+        cid = str(st.secrets.get("dhan_client_id", "") or "").strip()
+        tok = str(st.secrets.get("dhan_access_token", "") or "").strip()
+    except Exception:                                # no secrets file / not running in Streamlit
+        return None
+    if not cid or not tok or "yahan" in tok.lower():
+        return None
+    return {"client_id": cid, "access_token": tok, "max_calls": DEFAULT_MAX_CALLS, "use": True}
+
+
+def _file_credentials(path):
     """{'client_id', 'access_token', 'max_calls', 'use'} or None. Accepts key=value lines,
     or just two lines (client id, then token). Lines starting with # are ignored."""
     if not os.path.exists(path):
@@ -105,7 +126,7 @@ def status():
     ensure_template()
     c = read_credentials()
     if c is None:
-        return False, "dhan_credentials.txt nahi mila / khaali hai — Yahoo data use ho raha hai"
+        return False, "dhan_credentials.txt khaali hai (online app mein: Secrets) — Yahoo data use ho raha hai"
     if not c["use"]:
         return False, "dhan_credentials.txt me use=no hai — Yahoo data use ho raha hai"
     if _state["disabled_reason"]:
@@ -347,7 +368,7 @@ def fetch(tickers, period, interval, progress=None, session=None):
                 msg = "Dhan Data API active nahi (subscription check karein) — Yahoo use ho raha hai"
             else:
                 msg = "Dhan token galat / expire ho gaya (naya token daalein) — Yahoo use ho raha hai"
-            _state["disabled_reason"] = msg
+            _state["disabled_reason"], _state["bad_token"] = msg, cred["access_token"]
             return out, msg
         except Exception:
             df = None

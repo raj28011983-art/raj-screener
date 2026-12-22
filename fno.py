@@ -6,8 +6,8 @@ SELL (short) setups using session VWAP, an order-flow estimate, RSI, EMA 9/21 an
 opening range. Gives Entry, Stop-loss, Target, lots and an ATM option idea.
 
 DATA LIMITS (free Yahoo data): prices are the cash-market underlying, used as a proxy for
-futures (futures trade at a small premium/discount). No option-chain prices, no OI, no real
-order flow (it is estimated from candles). Index volume is often missing on Yahoo; then
+futures (futures trade at a small premium/discount). No option-chain prices, no real order flow (it is
+estimated from candles). OI is separate (oi.py): confirmation only, not used in signals or backtest. Index volume is often missing on Yahoo; then
 VWAP falls back to a time-weighted average. Intraday data is delayed and only ~60 days back.
 
 Screening aid only, not investment advice.
@@ -50,7 +50,7 @@ INDEX_STRIKE_STEP = {"NIFTY": 50, "BANKNIFTY": 100, "FINNIFTY": 50, "MIDCPNIFTY"
 LOTS_FILE = "fno_lots.csv"
 NSE_LOTS_PATH = "content/fo/fo_mktlots.csv"
 DISCLAIMER = ("F&O intraday: prices are the underlying (futures proxy), delayed; order flow is ESTIMATED from "
-              "candles; no option prices/OI. Lot sizes from NSE list, check before trading. Not advice.")
+              "candles; option prices and OI are not used in the signals. Lot sizes from NSE list, check before trading. Not advice.")
 
 
 # ---------------------------------------------------------------------------
@@ -264,13 +264,15 @@ def scan(data, lots_df, cfg, with_history=True):
         step = strike_step(sym, last["Close"])
         atm = round(round(last["Close"] / step) * step, 2)
         p = "b" if ps == "BUY" else "s"
+        prev = d.loc[d["day"] < last["day"], "Close"]
+        day_chg = (last["Close"] / prev.iat[-1] - 1) * 100 if len(prev) else np.nan
         rows.append({
             "Symbol": sym, "Kind": m["Kind"], "Signal": bool(last["buy"] or last["sell"]),
             "Side": side, "Conditions passed": f"{passed}/5", "_passed": passed,
             "Entry": round(e, 2), "Entry type": et, "Stop-loss": round(sl, 2), "Target": round(tg, 2),
             "Lot size": lot, "Lots": nl, "Risk (Rs)": round(rk, 0),
             "Option idea": f"{sym} {atm:g} {'CE' if ps == 'BUY' else 'PE'} (ATM, check premium)",
-            "Price": round(last["Close"], 2), "VWAP": round(last["vwap"], 2),
+            "Price": round(last["Close"], 2), "Day %": round(day_chg, 2), "VWAP": round(last["vwap"], 2),
             "VWAP type": "TWAP (no volume)" if last["vwap_is_twap"] else "VWAP",
             "Order flow %": round(last["flow_pct"], 1) if pd.notna(last["flow_pct"]) else np.nan,
             "RSI": round(last["rsi"], 1), "EMA 9>21": bool(last["ema_f"] > last["ema_s"]),
