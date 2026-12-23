@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 import nse_screener as scr
+import theme
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, scr.CONFIG["OUTPUT_DIR"])
@@ -25,7 +26,7 @@ APP_NAME = "RAJ Screener"
 st.set_page_config(page_title=f"{APP_NAME} | NSE stock screener", page_icon="📈", layout="wide")
 
 # Look: clean fonts, navy/gold brand colours, tidy metrics. Phones: less padding, cards stack.
-st.markdown("""<style>
+st.markdown("<style>" + theme.css_vars() + """
 html, body, [class*="css"], .stMarkdown, .stButton button, input, label {
   font-family: "Segoe UI", "Inter", "Roboto", "Helvetica Neue", Arial, sans-serif !important;
 }
@@ -45,31 +46,26 @@ header[data-testid="stHeader"] {background: rgba(255,255,255,0.0) !important; he
 .raj-sub {font-size: 13px; color: #C9D6EA; margin-top: 4px;}
 .raj-tag {background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25);
   border-radius: 20px; padding: 4px 12px; font-size: 12px; color: #E8EEF8;}
-div[data-testid="stMetric"] {background: #F7F9FC; border: 1px solid #E3E8F0; border-radius: 10px;
+div[data-testid="stMetric"] {background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   padding: 8px 12px;}
-div[data-testid="stMetricValue"] {font-weight: 800; color: #0B1F3A;}
+div[data-testid="stMetricValue"] {font-weight: 800; color: var(--ink);}
 div[data-testid="stMetricValue"] > div {font-size: 1.65rem !important; overflow: visible !important;
   white-space: normal !important;}
 div[data-testid="stMetricLabel"] > div, div[data-testid="stMetricLabel"] p {white-space: normal !important;
   overflow: visible !important; text-overflow: clip !important;}
-h2, h3 {color: #0B1F3A !important; font-weight: 750 !important;}
-section[data-testid="stSidebar"] {background: #F4F6FA;}
+h2, h3 {color: var(--ink) !important; font-weight: 750 !important;}
 .stButton button, .stDownloadButton button, div[data-testid="stPopover"] button {border-radius: 10px;
   min-height: 2.7rem; transition: all .15s ease;}
-.stButton button[kind="primary"] {background: #1F4E9C; border-color: #1F4E9C; font-weight: 700; color: #fff;}
-.stButton button[kind="primary"]:hover {background: #0B1F3A; border-color: #F5B700; color: #F5B700;}
-.stButton button[kind="secondary"] {border: 1px solid #C9D3E3; color: #17376B; font-weight: 600;}
-.stButton button[kind="secondary"]:hover {border-color: #1F4E9C; color: #1F4E9C; background: #F2F6FC;}
-.raj-help {background: #F7F9FC; border: 1px solid #E3E8F0; border-radius: 12px; padding: 6px 22px;
-  color: #1b2533;}
+.stButton button[kind="primary"] {background: var(--btn); border-color: var(--btn); font-weight: 700; color: #fff;}
+.stButton button[kind="primary"]:hover {background: var(--btn-hover); border-color: var(--accent); color: #fff;}
+.stButton button[kind="secondary"] {border: 1px solid var(--line); color: var(--ink); font-weight: 600;}
+.stButton button[kind="secondary"]:hover {border-color: var(--btn); color: var(--ink); background: var(--soft);}
+.raj-help {background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px 22px;}
 .raj-help h3 {margin-top: 14px;}
 div[data-testid="stPopover"] button {font-weight: 700;}
-div[data-testid="stDataFrame"] {border: 1px solid #E3E8F0; border-radius: 10px;}
+div[data-testid="stDataFrame"] {border: 1px solid var(--line); border-radius: 10px;}
 div[data-testid="stExpander"] details {border-radius: 10px;}
-div[data-testid="stMetricLabel"] p {color: #4A5568 !important; font-weight: 600;}
-@media (prefers-color-scheme: dark) {
-  .raj-help {background: #1b2533; color: #E8EEF8; border-color: #2d3a4f;}
-}
+div[data-testid="stMetricLabel"] p {color: var(--muted) !important; font-weight: 600;}
 @media (max-width: 1400px) {
   .raj-brand {font-size: 32px;}
 }
@@ -83,10 +79,25 @@ div[data-testid="stMetricLabel"] p {color: #4A5568 !important; font-weight: 600;
   div[style*="display:flex;gap:8px"] {gap: 4px !important;}
   .raj-sub {font-size: 12px;}
   .stButton button, .stDownloadButton button {min-height: 3rem; font-size: 16px;}
-  div[data-testid="stMetricValue"] > div {font-size: 1.3rem !important;}
+  div[data-testid="stMetricValue"] > div {font-size: 1.2rem !important;}
+  /* phone: page buttons and number tiles two in a row, download buttons full width, room for the footer */
+  .raj-header {padding: 14px 16px; margin-bottom: 8px; border-radius: 12px;}
+  .raj-sub {display: none;}
+  .st-key-raj_nav [data-testid="stHorizontalBlock"],
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] > [data-testid="stVerticalBlock"] >
+    [data-testid="stElementContainer"] > [data-testid="stMetric"]) {gap: 8px !important;}
+  .st-key-raj_nav [data-testid="stColumn"],
+  [data-testid="stColumn"]:has(> [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] >
+    [data-testid="stMetric"]) {min-width: calc(50% - 8px) !important; flex: 1 1 calc(50% - 8px) !important;
+    width: auto !important;}
+  .st-key-raj_nav button {font-size: 14px !important; padding: 4px 6px;}
+  [data-testid="stElementContainer"]:has(> .stDownloadButton), .stDownloadButton, .stDownloadButton button {width: 100% !important;}
+  div[data-testid="stMetric"] {padding: 6px 10px;}
+  .raj-footer {font-size: 10.5px; line-height: 1.35;}
+  .block-container {padding-bottom: 5rem !important;}
 }
 .raj-footer {position: fixed; left: 0; right: 0; bottom: 0; z-index: 99; text-align: center;
-  background: rgba(244,246,250,0.95); border-top: 1px solid #E3E8F0; color: #4A5568; font-size: 12px; padding: 4px 8px;}
+  background: var(--soft); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; padding: 4px 8px;}
 </style>
 <div class="raj-footer">RAJ Screener is an educational screening aid, not investment advice.
  Data may be delayed or wrong. Do your own research before trading.</div>""", unsafe_allow_html=True)
@@ -128,12 +139,13 @@ if _pws and not st.session_state.get("ok"):
 st.markdown(
     '<div class="raj-header"><div><div class="raj-brand"><span class="raj-logo">R</span>RAJ <span>Screener</span></div>'
     '<div class="raj-sub">NSE screener · Swing: trend + breakout + volume · VWAP &amp; order flow · '
-    'Dow Theory · F&amp;O intraday</div></div>'
-    f'<div class="raj-tag">{datetime.now():%d %b %Y} · v22.12-OI3</div></div>', unsafe_allow_html=True)
+    'Dow Theory · F&amp;O intraday · Fundamental (BSE + NSE)</div></div>'
+    f'<div class="raj-tag">{datetime.now():%d %b %Y} · v23.12-FUND</div></div>', unsafe_allow_html=True)
 if "mode" not in st.session_state:
     st.session_state.mode = "swing"
-NAV = [("swing", "📈 Swing Screener"), ("fno", "⚡ F&O Intraday"), ("help", "❓ How to use")]
-_nav_cols = st.columns([1, 1, 1, 2])
+NAV = [("swing", "📈 Swing Screener"), ("fno", "⚡ F&O Intraday"), ("fund", "💎 Fundamental"),
+       ("help", "❓ How to use")]
+_nav_cols = st.container(key="raj_nav").columns(5)
 for col_, (key_, label_) in zip(_nav_cols, NAV):
     if col_.button(label_, width="stretch", type="primary" if st.session_state.mode == key_ else "secondary"):
         st.session_state.mode = key_
@@ -169,7 +181,7 @@ def data_source_widget(col):
                    "naya banana padta hai. Dhan fail ho to app apne aap Yahoo use karta hai.")
 
 
-data_source_widget(_nav_cols[3])
+data_source_widget(_nav_cols[4])
 if st.session_state.mode == "help":
     st.markdown("""
 <div class="raj-help">
@@ -193,7 +205,13 @@ if st.session_state.mode == "help":
 - Market time (9:30 se 2:30) mein **⚡ Scan F&O now** dabao. BUY (hara) / SELL (laal) card, lot, ATM CE/PE idea, aur **3:15 PM tak exit**.
 - **📊 Open Interest (OI)** box kholo: PCR, OI support / resistance, max pain aur long / short buildup. Ye sirf confirmation hai; card par ✅ (saath) ya ⚠️ (khilaf) dikhta hai.
 
+### 💎 Fundamental (BSE + NSE cash, lambe samay ke liye)
+- **💎 Fundamental** button > **Fundamental scan** dabao. Achhi company (ROE / ROCE 15%+, kam debt, badhti sales aur profit, asli cash) **aur** sasta daam (fair value se kam) dhoondhta hai.
+- **⭐ Best combo** = quality ke saare 6 check pass + margin of safety + sector se sasta. Aise stock kam hi milte hain.
+- Fair value ek formula ka andaza hai, target price nahi. Annual report khud dekho.
+
 ### 📱 Mobile / WhatsApp
+- Rang phone ke **Light / Dark mode** ke hisaab se apne aap badalte hain. Raat ko phone ka Dark mode on karo.
 - Folder mein **"Share RAJ Screener on Mobile (WhatsApp link).bat"** chalao, link WhatsApp par bhejo.
 
 ### ⚠️ Dhyan rakhein
@@ -206,6 +224,10 @@ if st.session_state.mode == "fno":
     import fno
     import fno_page
     fno_page.render(fno.FNO_CONFIG)
+    st.stop()
+if st.session_state.mode == "fund":
+    import fund_page
+    fund_page.render()
     st.stop()
 
 
@@ -283,18 +305,18 @@ def styled(df):
     """Colour Entry blue, Stop-loss red, Target green in a table."""
     st_ = df.style
     if "All criteria" in df.columns:   # all-criteria matches: whole row green
-        st_ = st_.apply(lambda r: ["background-color:#C6EFCE" if r["All criteria"] == "YES" else ""] * len(r),
+        st_ = st_.apply(theme.cell(lambda r: ["background-color:#C6EFCE" if r["All criteria"] == "YES" else ""] * len(r)),
                         axis=1)
-        st_ = st_.map(lambda v: "background-color:#00B050;color:white;font-weight:800" if v == "YES" else "",
+        st_ = st_.map(theme.cell(lambda v: "background-color:#00B050;color:white;font-weight:800" if v == "YES" else ""),
                       subset=["All criteria"])
     if "Order flow" in df.columns:
-        st_ = st_.map(lambda v: "color:#2E7D32;font-weight:700" if v == "Buying" else
-                      "color:#C00000;font-weight:700" if v == "Selling" else "", subset=["Order flow"])
+        st_ = st_.map(theme.cell(lambda v: "color:#2E7D32;font-weight:700" if v == "Buying" else
+                                 "color:#C00000;font-weight:700" if v == "Selling" else ""), subset=["Order flow"])
     for col, css in LEVEL_CSS.items():
         if col in df.columns:
-            st_ = st_.map(lambda _v, c=css: c, subset=[col])
+            st_ = st_.map(theme.cell(lambda _v, c=css: c), subset=[col])
     if "Dow Buy" in df.columns:
-        st_ = st_.map(lambda v: "background-color:#FFD966;font-weight:700" if v == "YES" else "",
+        st_ = st_.map(theme.cell(lambda v: "background-color:#FFD966;font-weight:700" if v == "YES" else ""),
                       subset=["Dow Buy"])
     fm = {c: "₹{:,.2f}" for c in ("Entry", "Stop-loss", "Target", "Close", "Risk/share", "Reward/share",
                                    "VWAP", "Filled at") if c in df.columns}
@@ -378,7 +400,7 @@ def show_cards(df, n_cols=3, pick_prefix=None):
     for i in range(0, len(df), n_cols):
         cols = st.columns(n_cols)
         for c, (_, row) in zip(cols, df.iloc[i:i + n_cols].iterrows()):
-            c.markdown(trade_card(row), unsafe_allow_html=True)
+            c.markdown(theme.paint(trade_card(row)), unsafe_allow_html=True)
             if pick_prefix:     # M picks stocks one by one for the client PDF
                 c.checkbox("📄 Select for PDF", key=f"{pick_prefix}{row['Symbol']}")
 
@@ -628,9 +650,9 @@ if opt and opt["tf"] == tf:
                         f"max hold **{b['Max hold']}** candles, RSI **{b['RSI']}**, entry **{b['Entry']}**, "
                         f"VWAP+flow required: **{b['Needs VWAP+flow']}**")
         show = ores.head(25)
-        st.dataframe(show.style.apply(lambda r_: ["background-color:#C6EFCE;font-weight:700"
+        st.dataframe(show.style.apply(theme.cell(lambda r_: ["background-color:#C6EFCE;font-weight:700"
                                                   if str(r_["Setting"]).startswith("⭐") else
-                                                  "background-color:#EEF2F8" if r_.name == 0 else ""] * len(r_),
+                                                  "background-color:#EEF2F8" if r_.name == 0 else ""] * len(r_)),
                                       axis=1).format(precision=2, na_rep="-"),
                      width="stretch", height=380)
         a1, a2, a3 = st.columns([1.2, 2, 1])
@@ -782,7 +804,7 @@ def intraday_section(sym):
         f'<div style="margin-top:6px;font-size:14px;font-weight:700;color:#7F6000">⏰ Exit by 3:15 PM · '
         f'no new trade after {ic["NO_NEW_TRADES_AFTER"].replace("14:30", "2:30 PM")}</div></div>')
     cl, cr = st.columns([1, 1])
-    cl.markdown(card, unsafe_allow_html=True)
+    cl.markdown(theme.paint(card), unsafe_allow_html=True)
     p = "b" if k == 1 else "s"
     chips = "".join(
         f'<div style="padding:6px 10px;margin:4px 0;border-radius:8px;font-weight:600;'
@@ -790,7 +812,7 @@ def intraday_section(sym):
         f'{"✔" if r[c] else "✘"} {label} ({"BUY" if k == 1 else "SELL"} side)</div>' for c, label in INTRA_CHECKS)
     chips += (f'<div style="font-size:13px;color:#555;margin-top:6px">Opening range (9:15-9:30) '
               f'₹{r["OR low"]:,.2f} - ₹{r["OR high"]:,.2f}</div>')
-    cr.markdown(chips, unsafe_allow_html=True)
+    cr.markdown(theme.paint(chips), unsafe_allow_html=True)
     d = o["d"]
     td = d[d["day"] == o["day"]]
     st.line_chart(pd.DataFrame({"Close": td["Close"], "VWAP": td["vwap"], "Entry": e, "Stop-loss": sl,
@@ -799,7 +821,7 @@ def intraday_section(sym):
     if len(o["today"]):
         t = o["today"].drop(columns=["_day", "Symbol", "Lot"], errors="ignore")
         st.caption(f"Today's intraday signals of {sym}: hit target or stop-loss?")
-        st.dataframe(t.style.map(lambda v: next((c for kk, c in INTRA_STATUS.items() if str(v).startswith(kk)), ""),
+        st.dataframe(t.style.map(theme.cell(lambda v: next((c for kk, c in INTRA_STATUS.items() if str(v).startswith(kk)), "")),
                                  subset=["Status"]), hide_index=True, width="stretch")
     else:
         st.caption(f"No full (5/5) intraday signal for {sym} today so far.")
@@ -847,7 +869,7 @@ with st.expander("🔎 Search any stock (type name or NSE symbol)", expanded=Tru
             intraday_section(row["Symbol"])
         _dtab = tab_daily.__enter__()
         cl, cr = st.columns([1, 1])
-        cl.markdown(trade_card(row), unsafe_allow_html=True)
+        cl.markdown(theme.paint(trade_card(row)), unsafe_allow_html=True)
         chips = "".join(
             f'<div style="padding:6px 10px;margin:4px 0;border-radius:8px;font-weight:600;'
             f'background:{"#E2EFDA" if row[k] else "#FCE4E4"};color:{"#2E7D32" if row[k] else "#C00000"}">'
@@ -864,8 +886,8 @@ with st.expander("🔎 Search any stock (type name or NSE symbol)", expanded=Tru
             chips += (f'<div style="padding:6px 10px;margin:4px 0;border-radius:8px;font-weight:600;'
                       f'background:{"#E2EFDA" if ok else "#FCE4E4"};color:{"#2E7D32" if ok else "#C00000"}">'
                       f'{"✔" if ok else "✘"} {txt}</div>')
-        cr.markdown(chips + f'<div style="font-size:13px;color:#555;margin-top:6px">RSI {row["RSI"]} · '
-                    f'Volume {row["Vol x avg"]}x avg · {row["% from prior high"]:+.1f}% from prior high</div>',
+        cr.markdown(theme.paint(chips + f'<div style="font-size:13px;color:#555;margin-top:6px">RSI {row["RSI"]} · '
+                    f'Volume {row["Vol x avg"]}x avg · {row["% from prior high"]:+.1f}% from prior high</div>'),
                     unsafe_allow_html=True)
         dd = d.tail(150)
         st.line_chart(pd.DataFrame({"Close": dd["Close"], "VWAP": dd["vwap"], "20-DMA": dd["sma_fast"], "50-DMA": dd["sma_slow"],
@@ -875,12 +897,12 @@ with st.expander("🔎 Search any stock (type name or NSE symbol)", expanded=Tru
             for col in ("Signal date", "Exit date"):
                 past[col] = past[col].astype(str)
             st.caption(f"Past signals of {row['Symbol']} (last 10): did they hit target or stop-loss?")
-            st.dataframe(past.style.map(lambda v: next((c for k, c in {
+            st.dataframe(past.style.map(theme.cell(lambda v: next((c for k, c in {
                 "Target hit": "background-color:#C6EFCE;color:#2E7D32;font-weight:700",
                 "Stop-loss hit": "background-color:#FFC7CE;color:#C00000;font-weight:700",
                 "Open": "background-color:#DDEBF7;color:#1F4E9C;font-weight:700",
                 "Time exit": "background-color:#FFEB9C;color:#7F6000;font-weight:700"}.items()
-                if str(v).startswith(k)), ""), subset=["Status"]), hide_index=True, width="stretch")
+                if str(v).startswith(k)), "")), subset=["Status"]), hide_index=True, width="stretch")
         else:
             st.caption(f"{row['Symbol']} had no full signal in this data period.")
         tab_daily.__exit__(None, None, None)
@@ -998,7 +1020,7 @@ def show_backtest(bt):
             trades[col] = trades[col].astype(str)
         sty = trades.style
         if "Result" in trades.columns:
-            sty = sty.map(lambda v: {'Target hit': 'background-color:#C6EFCE;color:#2E7D32;font-weight:700', 'Stop-loss hit': 'background-color:#FFC7CE;color:#C00000;font-weight:700', 'Time exit': 'background-color:#FFEB9C;color:#7F6000;font-weight:700'}.get(v, ''), subset=["Result"])
+            sty = sty.map(theme.cell(lambda v: {'Target hit': 'background-color:#C6EFCE;color:#2E7D32;font-weight:700', 'Stop-loss hit': 'background-color:#FFC7CE;color:#C00000;font-weight:700', 'Time exit': 'background-color:#FFEB9C;color:#7F6000;font-weight:700'}.get(v, '')), subset=["Result"])
         c2.dataframe(sty, hide_index=True, width="stretch", height=360)
         import io
         buf = io.BytesIO()
@@ -1085,6 +1107,7 @@ watch_cols = ["Symbol", "Criteria met", "Missing", "Entry", "Entry type", "VWAP"
               "RSI ok", "Volume ok", "Breakout", "Liquid", "RSI", "Vol x avg", "% from prior high",
               "Turnover (Cr)", rc[1]]
 colfmt = {
+    "Symbol": st.column_config.Column(pinned=True),        # stays visible while swiping on a phone
     "Criteria met": st.column_config.NumberColumn("Criteria met", format=f"%d/{scr.N_CRITERIA}"),
     "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
     "Position (Rs)": st.column_config.NumberColumn(format="₹%d"),
@@ -1103,7 +1126,7 @@ STATUS_CSS = {"Entry not filled": "background-color:#EDEDED;color:#595959",
 
 
 def status_css(v):
-    return next((css for k, css in STATUS_CSS.items() if str(v).startswith(k)), "")
+    return theme.paint(next((css for k, css in STATUS_CSS.items() if str(v).startswith(k)), ""))
 
 with tabs[0]:
     if signals.empty:
@@ -1157,7 +1180,7 @@ with tabs[4]:
             else:
                 d = scr.add_indicators(scr.resample(d, tf), cfg).tail(150)
                 row = res[res["Symbol"] == sym].iloc[0]
-                st.markdown(trade_card(row), unsafe_allow_html=True)
+                st.markdown(theme.paint(trade_card(row)), unsafe_allow_html=True)
                 chart = pd.DataFrame({"Close": d["Close"], "20-DMA": d["sma_fast"],
                                       "50-DMA": d["sma_slow"], "VWAP": d["vwap"], "Stop-loss": row["Stop-loss"],
                                       "Target": row["Target"]})

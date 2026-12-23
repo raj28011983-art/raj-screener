@@ -9,6 +9,7 @@ import streamlit as st
 import fno
 import nse_screener as scr
 import oi_page
+import theme
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "output")
@@ -23,7 +24,7 @@ STATUS_CSS = {"Target hit": "background-color:#C6EFCE;color:#2E7D32;font-weight:
 
 
 def _status_css(v):
-    return next((c for k, c in STATUS_CSS.items() if str(v).startswith(k)), "")
+    return theme.paint(next((c for k, c in STATUS_CSS.items() if str(v).startswith(k)), ""))
 
 
 @st.cache_data(ttl=24 * 3600, show_spinner="Loading the NSE F&O list...")
@@ -68,7 +69,7 @@ def _cards(df, note="", pick=False):
     for i in range(0, len(df), 3):
         cols = st.columns(3)
         for c, (_, r) in zip(cols, df.iloc[i:i + 3].iterrows()):
-            c.markdown(_card(r, note), unsafe_allow_html=True)
+            c.markdown(theme.paint(_card(r, note)), unsafe_allow_html=True)
             if pick:            # M picks setups one by one for the client PDF
                 c.checkbox("📄 Select for PDF", key=PICK + str(r["Symbol"]))
 
@@ -248,13 +249,13 @@ def render(cfg_defaults):
             st.write("No signals today yet.")
         else:
             v = today.drop(columns="_day").iloc[::-1]
-            st.dataframe(v.style.map(lambda s: SIDE_CSS.get(s, ""), subset=["Side"]).map(_status_css, subset=["Status"])
+            st.dataframe(v.style.map(theme.cell(lambda s: SIDE_CSS.get(s, "")), subset=["Side"]).map(_status_css, subset=["Status"])
                          .format(precision=2, na_rep="-"), hide_index=True, width="stretch")
     with t2:
-        st.dataframe(res.style.map(lambda s: SIDE_CSS.get(s, ""), subset=["Side"]).format(precision=2, na_rep="-"),
+        st.dataframe(res.style.map(theme.cell(lambda s: SIDE_CSS.get(s, "")), subset=["Side"]).format(precision=2, na_rep="-"),
                      hide_index=True, width="stretch")
     with t3:
         if not tr.empty:
-            st.dataframe(tr.drop(columns="_day").iloc[::-1].style.map(lambda s: SIDE_CSS.get(s, ""), subset=["Side"])
+            st.dataframe(tr.drop(columns="_day").iloc[::-1].style.map(theme.cell(lambda s: SIDE_CSS.get(s, "")), subset=["Side"])
                          .map(_status_css, subset=["Status"]).format(precision=2, na_rep="-"),
                          hide_index=True, width="stretch", height=400)

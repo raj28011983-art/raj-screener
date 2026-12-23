@@ -1221,8 +1221,10 @@ def swing_ideas(signals, n=25):
                         if "Hold approx" in ideas.columns else "")
 
 
-def share_pdf(ideas, title, subtitle, extra_note=""):
-    """Same 'Trade Ideas' report as the Excel first sheet, as an A4 PDF (easy to send on WhatsApp)."""
+def share_pdf(ideas, title, subtitle, extra_note="", layout=None):
+    """Same 'Trade Ideas' report as the Excel first sheet, as an A4 PDF (easy to send on WhatsApp).
+    layout: other columns than Entry / Stop-loss / Target, as [(header, width mm, align, row -> text, bold colour or None)],
+    widths adding up to 177 ('#' takes the first 9)."""
     from fpdf import FPDF
     fdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
     pdf = FPDF(format="A4")
@@ -1258,6 +1260,9 @@ def share_pdf(ideas, title, subtitle, extra_note=""):
     # table
     cols = [("#", 9, "C"), ("Stock", 45, "L"), ("Side", 18, "C"), (f"Entry ({rs.strip()})", 30, "R"),
             (f"Stop-loss ({rs.strip()})", 30, "R"), (f"Target ({rs.strip()})", 30, "R"), ("R : R", 24, "C")]
+    if layout:
+        cols = [cols[0]] + [c[:3] for c in layout]
+
     def head():
         pdf.set_font(fam, "B", 9)
         pdf.set_fill_color(*navy)
@@ -1268,6 +1273,8 @@ def share_pdf(ideas, title, subtitle, extra_note=""):
         pdf.ln()
     head()
     level_col = {3: (31, 78, 156), 4: (192, 0, 0), 5: (46, 125, 50)}
+    if layout:
+        level_col = {i: c[4] for i, c in enumerate(layout, 1) if c[4]}
     if ideas is None or ideas.empty:
         pdf.set_font(fam, "", 10)
         pdf.set_text_color(89, 89, 89)
@@ -1278,10 +1285,13 @@ def share_pdf(ideas, title, subtitle, extra_note=""):
             if pdf.get_y() > 262:
                 pdf.add_page()
                 head()
-            e, sl, tg = float(x["Entry"]), float(x["Stop-loss"]), float(x["Target"])
-            rr = abs(tg - e) / abs(e - sl) if e != sl else 0
             side = str(x.get("Side", "BUY"))
-            vals = [str(n), str(x["Symbol"]), side, f"{e:,.2f}", f"{sl:,.2f}", f"{tg:,.2f}", f"1 : {rr:.1f}"]
+            if layout:
+                vals = [str(n)] + [c[3](x) for c in layout]
+            else:
+                e, sl, tg = float(x["Entry"]), float(x["Stop-loss"]), float(x["Target"])
+                rr = abs(tg - e) / abs(e - sl) if e != sl else 0
+                vals = [str(n), str(x["Symbol"]), side, f"{e:,.2f}", f"{sl:,.2f}", f"{tg:,.2f}", f"1 : {rr:.1f}"]
             note = str(x.get("Note", "") or "")
             shade = (244, 246, 250) if n % 2 == 0 else (255, 255, 255)
             pdf.set_fill_color(*shade)
@@ -1289,7 +1299,7 @@ def share_pdf(ideas, title, subtitle, extra_note=""):
                 if i in level_col:
                     pdf.set_font(fam, "B", 10)
                     pdf.set_text_color(*level_col[i])
-                elif i == 2:
+                elif i == 2 and not layout:
                     pdf.set_font(fam, "B", 9)
                     pdf.set_text_color(*((0, 97, 0) if side != "SELL" else (156, 0, 6)))
                 else:

@@ -4,8 +4,9 @@ import pandas as pd
 import streamlit as st
 
 import oi
+import theme
 
-CALL, PUT, INK = "#eb6834", "#2a78d6", "#52514e"
+CALL, PUT, INK = "#eb6834", "#2a78d6", "#8A8F98"
 BUILD_CSS = {"BUY": "background-color:#C6EFCE;color:#006100;font-weight:700",
              "SELL": "background-color:#FFC7CE;color:#9C0006;font-weight:700"}
 FAIL_CHAIN = ("**Kya karein:** apne PC par ho to internet check karke 1 minute baad dobara dabao. Online (Streamlit) "
@@ -26,7 +27,7 @@ def _oi_change():
 
 
 def _build_css(v):
-    return BUILD_CSS.get(oi.BUILDUP.get(v, ("-",))[0], "")
+    return theme.paint(BUILD_CSS.get(oi.BUILDUP.get(v, ("-",))[0], ""))
 
 
 def _short(v):
@@ -81,7 +82,7 @@ def _chain_view(ch):
     c2.altair_chart(_chart(ch, a, "chg", "OI change today by strike"), width="stretch")
     with st.expander("📋 Strike-wise table"):
         st.dataframe(oi.strike_table(ch, a).style.map(_build_css, subset=["Call buildup"]).map(
-            lambda v: BUILD_CSS.get({"BUY": "SELL", "SELL": "BUY"}.get(oi.BUILDUP.get(v, ("-",))[0]), ""),
+            theme.cell(lambda v: BUILD_CSS.get({"BUY": "SELL", "SELL": "BUY"}.get(oi.BUILDUP.get(v, ("-",))[0]), "")),
             subset=["Put buildup"]).format(precision=2, thousands=","), hide_index=True, width="stretch")
         st.caption("Rang underlying ke hisaab se hai: hara = price ke liye bullish, laal = bearish "
                    "(isliye Put mein long buildup laal hai).")
@@ -142,7 +143,7 @@ def _buildup_tab():
         c.metric(n, int((d["Buildup"] == n).sum()), help=oi.BUILDUP[n][1])
     pick = st.segmented_control("Dikhao", ["Sab"] + names, default="Sab", key="oi_build_pick") or "Sab"
     v = d if pick == "Sab" else d[d["Buildup"] == pick]
-    st.dataframe(v.style.map(_build_css, subset=["Buildup"]).map(lambda s: BUILD_CSS.get(s, ""), subset=["Supports"])
+    st.dataframe(v.style.map(_build_css, subset=["Buildup"]).map(theme.cell(lambda s: BUILD_CSS.get(s, "")), subset=["Supports"])
                  .format({"Price": "{:,.2f}", "Day %": "{:+.2f}", "OI change %": "{:+.2f}"}, na_rep="-"),
                  hide_index=True, width="stretch", height=380)
     st.caption(f"OI time: {got['time'] or '-'} (NSE, futures + options milakar) · price scan ke time ka: "
@@ -167,7 +168,7 @@ def card_note(r):
 
 
 BOX_CSS = """<style>
-.st-key-oi_box {border:3px solid #F5B301 !important; border-radius:14px; background:#FFFBEF; padding:0 14px 14px;
+.st-key-oi_box {border:3px solid #F5B301 !important; border-radius:14px; background:var(--card); padding:0 14px 14px;
                 overflow:hidden; box-shadow:0 4px 14px rgba(245,179,1,.25);}
 .oi-head {background:linear-gradient(100deg,#0F1F3D,#1F4E9C); margin:0 -14px 4px; padding:12px 18px;
           border-bottom:3px solid #F5B301;}

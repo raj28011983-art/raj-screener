@@ -13,7 +13,7 @@ Chrome mein khule, koi app install nahi. Sabse aasaan free tareeka: **Streamlit 
 1. **GitHub**: github.com > New repository > naam `raj-screener` > **Private** chuno > Create.
 2. RAJ-Screener-Cloud.zip ko unzip karo. Repository page par **Add file > Upload files** dabao aur folder
    ki saari files (aur `.streamlit` folder) drag karke daalo > **Commit changes**.
-   (Agar `.streamlit` folder upload na ho, to bina uske bhi chalega.)
+   (`.streamlit` folder zaroor daalo: aankhon ke liye halke rang usi mein hain. Na ho to app chalegi, bas rang alag dikhenge.)
 3. **share.streamlit.io** kholo > GitHub se login > **Create app** > "Deploy a public app from GitHub".
    Repository: `raj-screener`, Branch: `main`, Main file: `dashboard.py`.
    App URL mein naam rakho, jaise `raj-screener`.
