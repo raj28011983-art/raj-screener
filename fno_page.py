@@ -179,7 +179,7 @@ def render(cfg_defaults):
                                         "source": scr.source_label()}
                 status.update(label="F&O scan finished", state="complete", expanded=False)
             except Exception as e:
-                status.update(label="F&O scan failed", state="error")
+                status.update(label="F&O scan failed", state="error", expanded=True)
                 st.error(str(e))
     oi_page.render(lots)
     out = st.session_state.get("fno")

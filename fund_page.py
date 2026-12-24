@@ -177,6 +177,7 @@ def _scan_controls(cfg):
     refresh = st.checkbox("Accounts naye download karo (warna 7 din purane tak chalte hain)", key="fund_refresh")
     if not go:
         return
+    failed = ""
     with st.status("Fundamental scan chal raha hai...", expanded=True) as status:
         bar = st.progress(0.0, text="Shuru...")
 
@@ -187,7 +188,9 @@ def _scan_controls(cfg):
             status.update(label="Fundamental scan poora hua", state="complete", expanded=False)
         except Exception as e:
             status.update(label="Fundamental scan nahi ho paya", state="error")
-            st.error(f"{e}\n\nInternet check karo aur thodi der baad dobara dabao.")
+            failed = f"**Fundamental scan nahi ho paya.** Karan: {e}"
+    if failed:              # outside the status box, which closes itself and would hide it
+        st.error(failed)
 
 
 def _search(cfg, medians):
@@ -245,6 +248,11 @@ def _results(raw, cfg):
                    "check hue. **Kitni companies gehrai se check** badhakar dobara scan karo.")
     if raw["failed"]:
         st.warning(f"{raw['failed']} companies ke accounts nahi mile, wo list mein nahi hain. {raw['error']}")
+    if raw.get("list_date"):
+        st.info(f"Yahoo ne is server ko poori list nahi di, isliye EPS aur book value app ki apni list "
+                f"({raw['list_date']:%d %b %Y}) ke hain. "
+                + (f"⚠️ {raw['old_prices']} companies ka aaj ka price nahi mila, unka price bhi usi din ka hai."
+                   if raw["old_prices"] else "Price aaj ke hain."))
     if raw["missing_parts"]:
         st.warning("Yahoo se kuch sector ki list nahi mili, isliye result adhoora hai. Thodi der baad dobara scan karo.")
 

@@ -6,8 +6,11 @@ safety (P/E and P/B against the sector, and price against a simple fair value).
 1. scan() gets price, EPS, book value and market cap of every listed stock from Yahoo's screener, one sector
    at a time (so the sector is known), and works out each sector's median P/E and P/B.
 2. The profitable, cheaper ones are checked in depth: 3-4 years of annual accounts per company.
+   Cloud servers are often refused by Yahoo's screener, so the app ships a dated copy of the list
+   (fund_universe.csv) and of the accounts (fund_accounts.csv); see build_bundle(). Prices are still fetched live.
 3. evaluate() applies the rules to that raw data, so changing a rule needs no new download.
 """
+import functools
 import math
 import os
 import pickle
@@ -22,6 +25,10 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(HERE, "output", "cache_fund")
 LAST_SCAN = os.path.join(HERE, "output", "RAJ_fund_last.pkl")
+UNIVERSE_FILE = os.path.join(HERE, "fund_universe.csv")
+ACCOUNTS_FILE = os.path.join(HERE, "fund_accounts.csv")
+BUNDLE_DAYS = 30          # shipped accounts are used without asking Yahoo until they are this old
+BUNDLE_MIN_CR = 100       # smallest company in the shipped list, Rs crore
 CACHE_DAYS = 7            # annual accounts change once a year
 PAGE = 250                # Yahoo's largest page
 WORKERS = 4
@@ -72,7 +79,8 @@ def num(x):
 def _why(e):
     s = f"{type(e).__name__}: {e}"
     if any(w in s for w in ("RateLimit", "Too Many Requests", "429", "Invalid Crumb", "401")):
-        return "Yahoo ne thodi der ke liye rok diya (bahut zyada requests). 15-30 minute baad try karo"
+        code = "429" if "429" in s or "Too Many" in s or "RateLimit" in s else "401"
+        return f"Yahoo ne is server / internet ko rok diya (error {code}). 15-30 minute baad try karo"
     return s[:160]
 
 
@@ -94,9 +102,44 @@ def quote_row(q, sector, exch):
     row["FX"] = cur if cur and cur != "INR" else None
     if row["FX"]:
         row["EPS"] = row["BV"] = None
+    row["Old"] = False              # True: price is from the shipped list, not live
+    return with_ratios(row)
+
+
+def with_ratios(row):
+    """Set P/E and P/B from the row's price, EPS and book value."""
+    price = row["Price"]
     row["PE"] = price / row["EPS"] if price and row["EPS"] and row["EPS"] > 0 else None
     row["PB"] = price / row["BV"] if price and row["BV"] and row["BV"] > 0 else None
     return row
+
+
+@functools.lru_cache(maxsize=1)
+def _bundled_universe():
+    """(rows, date) of the shipped stock list; ([], None) without the file."""
+    try:
+        d = pd.read_csv(UNIVERSE_FILE, dtype={"Yahoo": str, "Name": str, "FX": str})
+    except (OSError, ValueError):
+        return [], None
+    asof = datetime.strptime(d.pop("AsOf").iloc[0], "%Y-%m-%d")
+    rows = d.astype(object).where(d.notna(), None).to_dict("records")
+    for r in rows:
+        r.update(Symbol=r["Yahoo"].rsplit(".", 1)[0], Time=None, Old=True)
+        with_ratios(r)
+    return rows, asof
+
+
+@functools.lru_cache(maxsize=1)
+def _bundled_accounts():
+    """({yahoo symbol: summarise_accounts()}, date) from the shipped file."""
+    try:
+        d = pd.read_csv(ACCOUNTS_FILE)
+    except (OSError, ValueError):
+        return {}, None
+    asof = datetime.strptime(d.pop("AsOf").iloc[0], "%Y-%m-%d")
+    d["Year"] = pd.to_datetime(d["Year"]).dt.date
+    d = d.astype(object).where(d.notna(), None)
+    return {r.pop("Yahoo"): r for r in d.to_dict("records")}, asof
 
 
 def _fetch_sector(exch, sector):
@@ -139,8 +182,20 @@ def tidy(df, exchanges, min_mcap, log=print):
 def load_universe(exchanges, min_mcap, progress=None, log=print):
     # both exchanges always: the BSE list fills gaps in the NSE one
     jobs, rows, errors = [(e, s) for e in EXCHANGES for s in SECTORS], [], []
+    blocked = threading.Event()
+
+    def one(job):
+        if blocked.is_set():
+            raise FundError(blocked.why)
+        try:
+            return _fetch_sector(*job)
+        except Exception as e:
+            if "rok diya" in _why(e) and not rows:      # refused from the start: don't ask 21 more times
+                blocked.why = _why(e)
+                blocked.set()
+            raise
     with ThreadPoolExecutor(WORKERS) as ex:
-        futs = {ex.submit(_fetch_sector, e, s): (e, s) for e, s in jobs}
+        futs = {ex.submit(one, job): job for job in jobs}
         for i, f in enumerate(as_completed(futs), 1):
             try:
                 rows += f.result()
@@ -161,12 +216,47 @@ def load_universe(exchanges, min_mcap, progress=None, log=print):
             refused += 1
             if refused == MAX_REFUSED:   # really blocked: say so now, don't keep the user waiting
                 break
+    asof = None
+    if errors:                           # the refused parts come from the shipped list
+        spare, asof = _bundled_universe()
+        gaps = {job for job, _ in errors}
+        rows += [r for r in spare if (r["Exchange"], r["Sector"]) in gaps]
+        if spare:
+            log(f"ℹ️ {errors[0][1]}. {len(errors)}/{len(jobs)} hisse app ki apni list ({asof:%d %b %Y}) se liye")
+            errors = []
     uni = tidy(pd.DataFrame(rows), exchanges, min_mcap, log) if rows else pd.DataFrame()
     if uni.empty:
         raise FundError("Yahoo se stock list nahi mili. " + (errors[0][1] if errors else "Khali jawab aaya."))
     if errors:
         log("⚠️ Ye hisse nahi mile: " + ", ".join(f"{e} {SECTORS[s]}" for (e, s), _ in errors) + f" ({errors[0][1]})")
-    return uni, len(errors)
+    return uni, len(errors), asof
+
+
+def live_prices(cand, n, progress=None, log=print):
+    """Replace the shipped list's prices of the n cheapest candidates by today's. A company whose price can't be
+    fetched keeps the old one and stays marked Old."""
+    import nse_screener as scr
+    todo = list(cand.loc[cand["Old"].astype(bool), "Yahoo"].head(n))
+    if not todo:
+        return cand
+    if progress:
+        progress(f"Step 1/2: {len(todo):,} stocks ke aaj ke price aa rahe hain", 0.0)
+    try:
+        got = scr.fetch_data(todo, "6mo", progress=(lambda a, b, left: progress(
+            f"Step 1/2: aaj ke price aa rahe hain · {a}/{b} stocks", a / b if b else 1.0)) if progress else None)
+    except Exception as e:
+        log(f"⚠️ Aaj ke price nahi mile: {_why(e)}")
+        got = {}
+    out = []
+    for r in cand.astype(object).where(cand.notna(), None).to_dict("records"):
+        h = got.get(r["Yahoo"])
+        if h is not None and len(h):
+            new = float(h["Close"].iloc[-1])
+            r["MCap"] *= new / r["Price"]
+            r.update(Price=new, Old=False)
+            with_ratios(r)
+        out.append(r)
+    return pd.DataFrame(out)
 
 
 def sector_medians(uni):
@@ -269,6 +359,13 @@ def summarise_accounts(inc, bal, cf):
     return out
 
 
+def shipped_accounts(yahoo):
+    """This company's accounts from fund_accounts.csv, or None. Listed on both exchanges: kept under NSE."""
+    ready = _bundled_accounts()[0]
+    found = ready.get(yahoo) or ready.get(yahoo[:-3] + ".NS")
+    return dict(found) if found else None
+
+
 def accounts(yahoo, refresh=False):
     """summarise_accounts() of one company, saved on disk for CACHE_DAYS."""
     f = os.path.join(CACHE_DIR, re.sub(r"[^A-Za-z0-9.&_-]", "_", yahoo) + ".pkl")
@@ -278,14 +375,31 @@ def accounts(yahoo, refresh=False):
                 return pickle.load(fh)
     except Exception:
         pass
-    import yfinance as yf
-    t = yf.Ticker(yahoo)
-    out = summarise_accounts(t.get_income_stmt(), t.get_balance_sheet(), t.get_cash_flow())
+    ready, asof = shipped_accounts(yahoo), _bundled_accounts()[1]
+    if ready and not refresh and (datetime.now() - asof).days <= BUNDLE_DAYS:
+        return ready
+    try:
+        out = _download_accounts(yahoo)
+    except Exception:
+        if ready:
+            return ready
+        raise
+    if out["ROE"] is None and ready:
+        return ready
     if out["ROE"] is not None:          # don't save an empty answer
         os.makedirs(CACHE_DIR, exist_ok=True)
         with open(f, "wb") as fh:
             pickle.dump(out, fh)
     return out
+
+
+def _download_accounts(yahoo):
+    import yfinance as yf
+    t = yf.Ticker(yahoo)
+    inc = t.get_income_stmt()
+    if inc is None or inc.empty:         # also how Yahoo answers when it has had enough requests
+        raise FundError("Yahoo ne khali jawab diya")
+    return summarise_accounts(inc, t.get_balance_sheet(), t.get_cash_flow())
 
 
 def recent_split(yahoo):
@@ -310,7 +424,12 @@ def recent_split(yahoo):
 
 
 def full_check(yahoo, refresh=False):
-    return {**accounts(yahoo, refresh), "Split": recent_split(yahoo)}
+    out = {"Split": None, **accounts(yahoo, refresh), "SplitSeen": True}     # the shipped file notes known splits
+    try:
+        out["Split"] = recent_split(yahoo)
+    except Exception:
+        out["SplitSeen"] = False
+    return out
 
 
 def pick_candidates(uni, cfg, finance=False):
@@ -330,9 +449,12 @@ def scan(exchanges=("NSE", "BSE"), min_mcap_cr=500, max_deep=200, finance=False,
          progress=None, log=print):
     """Raw data for evaluate(): {'rows': DataFrame, 'medians': dict, ...counts}."""
     cfg = {**FUND_CONFIG, **(cfg or {})}
-    uni, missing = load_universe(list(exchanges), min_mcap_cr * 1e7, progress, log)
+    uni, missing, asof = load_universe(list(exchanges), min_mcap_cr * 1e7, progress, log)
     log(f"{len(uni):,} companies mili (₹{min_mcap_cr:,} Cr se badi, dono exchange wali ek hi baar)")
     cand = pick_candidates(uni, cfg, finance)
+    if asof and len(cand):
+        # prices moved since the list was made, so look a little past the limit before ranking again
+        cand = pick_candidates(live_prices(cand, max_deep + 100, progress, log), cfg, finance)
     could = int((cand["BestCase"] <= 1 - cfg["MOS_MIN"] / 100).sum()) if len(cand) else 0
     deep = cand.head(max_deep)
     log(f"{len(cand):,} ka ROE {PRE_ROE}%+ hai. Sabse saste {len(deep)} ke 3-4 saal ke accounts check ho rahe hain")
@@ -341,7 +463,8 @@ def scan(exchanges=("NSE", "BSE"), min_mcap_cr=500, max_deep=200, finance=False,
 
     def one(y):
         if blocked.is_set():
-            return None
+            ready = shipped_accounts(y)
+            return {"Split": None, **ready, "SplitSeen": False} if ready else None
         try:
             return full_check(y, refresh)
         except Exception as e:
@@ -366,7 +489,8 @@ def scan(exchanges=("NSE", "BSE"), min_mcap_cr=500, max_deep=200, finance=False,
     rows = pd.concat([rows, pd.DataFrame([got[y] for y in rows["Yahoo"]])], axis=1)
     out = {"rows": rows, "medians": sector_medians(uni), "universe": len(uni), "candidates": len(cand),
            "deep": len(rows), "could": could, "failed": len(deep) - len(rows), "error": errors[0] if errors else "",
-           "missing_parts": missing, "when": datetime.now(), "exchanges": list(exchanges), "min_mcap_cr": min_mcap_cr,
+           "missing_parts": missing, "list_date": asof,
+           "old_prices": int(rows["Old"].astype(bool).sum()) if len(rows) else 0, "when": datetime.now(), "exchanges": list(exchanges), "min_mcap_cr": min_mcap_cr,
            "finance": finance}
     try:
         os.makedirs(os.path.dirname(LAST_SCAN), exist_ok=True)
@@ -457,6 +581,10 @@ def evaluate(raw, cfg):
             warn.append("Yahoo mein debt ki line nahi thi, byaaj lagbhag zero hai isliye debt 0 maana")
         if r["Split"]:
             warn.append(f"{r['Split']}. EPS / book value purane ho sakte hain, isliye fair value nahi nikala")
+        elif not r.get("SplitSeen", True):
+            warn.append("Haal ka split / bonus check nahi ho paya: price aur EPS khud mila lo")
+        if r.get("Old"):
+            warn.append("Aaj ka price nahi mila, ye app ki list wala purana price hai")
         if r["FX"]:
             warn.append(f"Accounts {r['FX']} mein hain, isliye fair value nahi nikala")
         if r["Year"] and (datetime.now().date() - r["Year"]).days > 550:
@@ -500,3 +628,41 @@ def table(df):
     for c in d.columns[6:-1]:
         d[c] = pd.to_numeric(d[c], errors="coerce").round(2)
     return d
+
+
+def build_bundle(log=print, universe=True):
+    """Developer step before a release: write fund_universe.csv and fund_accounts.csv from live Yahoo data.
+    Run it where Yahoo works:  python -c "import fundamentals; fundamentals.build_bundle()"
+    Yahoo stops answering after a few thousand requests. Then wait and run it again with universe=False: accounts
+    already in CACHE_DIR are reused, so it goes on from there."""
+    today = f"{datetime.now():%Y-%m-%d}"
+    if universe:
+        rows = [r for e in EXCHANGES for s in SECTORS for r in _fetch_sector(e, s)]
+        d = pd.DataFrame(rows)
+        bse = d[(d["Exchange"] == "BSE") & d["MCap"].notna()].drop_duplicates("Symbol").set_index("Symbol")["MCap"]
+        d["MCap"] = pd.to_numeric(d["MCap"]).fillna(d["Symbol"].map(bse))
+        d = d[d["Price"].notna() & (d["MCap"] >= BUNDLE_MIN_CR * 1e7)
+              & (d["Time"] >= d["Time"].max() - STALE_DAYS * 86400)]
+        u = d.drop_duplicates("Yahoo")[["Yahoo", "Name", "Exchange", "Sector", "Price", "MCap", "EPS", "BV", "Turnover",
+                                        "ROE0", "FX"]].copy()
+        for c, digits in (("Price", 3), ("EPS", 3), ("BV", 3), ("ROE0", 3), ("MCap", 0), ("Turnover", 0)):
+            u[c] = pd.to_numeric(u[c]).round(digits)
+        u.assign(AsOf=today).to_csv(UNIVERSE_FILE, index=False)
+        _bundled_universe.cache_clear()
+        log(f"{len(u)} listings")
+    uni = tidy(pd.DataFrame(_bundled_universe()[0]), list(EXCHANGES), 0, log)
+    uni["ROE0"] = pd.to_numeric(uni["ROE0"])
+    want = list(pick_candidates(uni, FUND_CONFIG, finance=True).sort_values("MCap", ascending=False)["Yahoo"])
+    got, bad = {}, []
+    with ThreadPoolExecutor(WORKERS) as ex:
+        futs = {ex.submit(full_check, y): y for y in want}
+        for f in as_completed(futs):
+            try:
+                got[futs[f]] = f.result()
+            except Exception as e:
+                bad.append(_why(e))
+    a = pd.DataFrame([{"Yahoo": y, **got[y]} for y in want if y in got]).drop(columns="SplitSeen")
+    for c in ("ROE", "ROCE", "DE", "SalesG", "ProfitG", "CFOx"):
+        a[c] = pd.to_numeric(a[c]).round(3)
+    a.assign(AsOf=today).to_csv(ACCOUNTS_FILE, index=False)
+    log(f"accounts of {len(a)} / {len(want)} companies" + (f", first problem: {bad[0]}" if bad else ""))
