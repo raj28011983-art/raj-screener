@@ -140,7 +140,7 @@ st.markdown(
     '<div class="raj-header"><div><div class="raj-brand"><span class="raj-logo">R</span>RAJ <span>Screener</span></div>'
     '<div class="raj-sub">NSE screener · Swing: trend + breakout + volume · VWAP &amp; order flow · '
     'Dow Theory · F&amp;O intraday · Fundamental (BSE + NSE)</div></div>'
-    f'<div class="raj-tag">{datetime.now():%d %b %Y} · v23.12-FUND</div></div>', unsafe_allow_html=True)
+    f'<div class="raj-tag">{datetime.now():%d %b %Y} · v24.12-FUND2</div></div>', unsafe_allow_html=True)
 if "mode" not in st.session_state:
     st.session_state.mode = "swing"
 NAV = [("swing", "📈 Swing Screener"), ("fno", "⚡ F&O Intraday"), ("fund", "💎 Fundamental"),

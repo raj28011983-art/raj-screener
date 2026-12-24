@@ -26,6 +26,7 @@ CACHE_DAYS = 7            # annual accounts change once a year
 PAGE = 250                # Yahoo's largest page
 WORKERS = 4
 RETRY_WAIT = 4            # seconds
+MAX_REFUSED = 3           # second tries refused in a row before giving up
 PRE_ROE = 10              # % (EPS / book value) needed before a company's accounts are downloaded
 STALE_DAYS = 5            # no trade for this long after the newest quote: not live any more
 SPLIT_DAYS = 120          # after a split / bonus Yahoo's EPS and book value can stay unadjusted for a while
@@ -146,14 +147,20 @@ def load_universe(exchanges, min_mcap, progress=None, log=print):
             except Exception as e:
                 errors.append((futs[f], _why(e)))
             if progress:
-                progress(i, len(jobs), None)
-    for job, _ in errors[:]:             # Yahoo refuses some calls in a burst: one slower second try
+                progress(f"Step 1/2: stock list aa rahi hai · {len(rows):,} stocks mile", i / len(jobs))
+    failed, refused = errors[:], 0       # Yahoo refuses some calls in a burst: one slower second try
+    for i, (job, _) in enumerate(failed, 1):
+        if progress:
+            progress(f"Step 1/2: Yahoo ne kuch hisse roke, dobara maang rahe hain ({i}/{len(failed)}) · "
+                     f"{len(rows):,} stocks mile", 1.0)
         time.sleep(RETRY_WAIT)
         try:
             rows += _fetch_sector(*job)
-            errors = [x for x in errors if x[0] != job]
+            errors, refused = [x for x in errors if x[0] != job], 0
         except Exception:
-            pass
+            refused += 1
+            if refused == MAX_REFUSED:   # really blocked: say so now, don't keep the user waiting
+                break
     uni = tidy(pd.DataFrame(rows), exchanges, min_mcap, log) if rows else pd.DataFrame()
     if uni.empty:
         raise FundError("Yahoo se stock list nahi mili. " + (errors[0][1] if errors else "Khali jawab aaya."))
@@ -323,14 +330,13 @@ def scan(exchanges=("NSE", "BSE"), min_mcap_cr=500, max_deep=200, finance=False,
          progress=None, log=print):
     """Raw data for evaluate(): {'rows': DataFrame, 'medians': dict, ...counts}."""
     cfg = {**FUND_CONFIG, **(cfg or {})}
-    step = (lambda name: (lambda a, b, left: progress(name, a, b, left))) if progress else (lambda name: None)
-    uni, missing = load_universe(list(exchanges), min_mcap_cr * 1e7, step("Stock list"), log)
+    uni, missing = load_universe(list(exchanges), min_mcap_cr * 1e7, progress, log)
     log(f"{len(uni):,} companies mili (₹{min_mcap_cr:,} Cr se badi, dono exchange wali ek hi baar)")
     cand = pick_candidates(uni, cfg, finance)
     could = int((cand["BestCase"] <= 1 - cfg["MOS_MIN"] / 100).sum()) if len(cand) else 0
     deep = cand.head(max_deep)
     log(f"{len(cand):,} ka ROE {PRE_ROE}%+ hai. Sabse saste {len(deep)} ke 3-4 saal ke accounts check ho rahe hain")
-    got, errors, t0, prog = {}, [], time.time(), step("Accounts")
+    got, errors, t0 = {}, [], time.time()
     blocked = threading.Event()             # Yahoo refused: stop asking, keep what we have
 
     def one(y):
@@ -350,8 +356,10 @@ def scan(exchanges=("NSE", "BSE"), min_mcap_cr=500, max_deep=200, finance=False,
                     got[futs[f]] = acc
             except Exception as e:
                 errors.append(_why(e))
-            if prog:
-                prog(i, len(futs), (time.time() - t0) / i * (len(futs) - i))
+            if progress:
+                left = (time.time() - t0) / i * (len(futs) - i)
+                progress(f"Step 2/2: accounts check ho rahe hain · {i}/{len(futs)} companies"
+                         + (f" · lagbhag {left:.0f}s baaki" if i < len(futs) else ""), i / len(futs))
     if len(deep) and not got:
         raise FundError("Company accounts nahi mile. " + (errors[0] if errors else ""))
     rows = deep[deep["Yahoo"].isin(got)].reset_index(drop=True)

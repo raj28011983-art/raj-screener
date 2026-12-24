@@ -180,9 +180,8 @@ def _scan_controls(cfg):
     with st.status("Fundamental scan chal raha hai...", expanded=True) as status:
         bar = st.progress(0.0, text="Shuru...")
 
-        def prog(name, done, total, left):
-            bar.progress(done / total if total else 1.0, text=f"{name}: {done}/{total}"
-                         + (f" · lagbhag {left:.0f}s baaki" if left and done < total else ""))
+        def prog(text, done):
+            bar.progress(done, text=text)
         try:
             st.session_state.fund = fun.scan(names[exch], cap, deep, fin, cfg, refresh, prog, st.write)
             status.update(label="Fundamental scan poora hua", state="complete", expanded=False)
